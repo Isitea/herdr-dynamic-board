@@ -15,7 +15,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/Isi
 The agent follows Herdr's AGENTS.md. It reads the recipe and files, and says what the mods do outside their folders:
 - `dynamic-board`: read-only `git rev-parse` and `git status` in each space's folder, also on other machines, for the Space popup and the card menu; no network, no file access of its own.
 - `dynamic-board-files` (the Files panel): what Herdr's Files does, plus, when you press Download, `scp` from that machine (or, for a machine not reached over ssh, `wc` / `dd | base64` there, or PowerShell on Windows), writing only into your `Downloads` folder, or a folder you pick when Downloads can't be written.
-- `dynamic-board-git` (the Git panel, a copy of [Git Graph](https://github.com/rabeeh-ta/herdr-git-graph)): `git` in the focused repository (on its machine, for spaces on another machine), one `find` for repositories when the focused folder isn't one, and reading an untracked file to show it. Git reaches the network only when you press Fetch, Fetch all, Pull, Push or delete a remote branch. It never runs a shell, and this copy doesn't check GitHub for updates.
+- `dynamic-board-git` (the Git panel, a fork of [Git Graph](https://github.com/rabeeh-ta/herdr-git-graph)): `git` in the focused repository (on its machine, for spaces on another machine), and one `find` for repositories when the focused folder isn't one (on Windows, a fixed PowerShell walk with the folder passed as a quoted literal). Git reaches the network only when you press Fetch, Fetch all, Pull, Push or delete a remote branch. Apart from that walk it never runs a shell, and it doesn't check GitHub for updates.
 
 Then it copies the layout and the three mods into the Herdr home, runs `herdr-app check` and switches to the layout. Your own layout stays as it was.
 
@@ -37,7 +37,7 @@ Installing it also needs `layouts/rts-command.json` and `themes/rts-command.json
 
 ## Git panel
 
-The **Git** button beside Files and Changes in the title bar opens a commit graph of the focused terminal's repository in the same side panel, remembered per space like the others. It's [Git Graph](https://github.com/rabeeh-ta/herdr-git-graph) by Rabeeh T A, shipped here as `mods/dynamic-board-git/` (see License), so nothing else needs installing. What it can do (branches, tags, commit, pull, push, stash, …) is in its own README.
+The **Git** button beside Files and Changes in the title bar opens a commit graph of the focused terminal's repository in the same side panel, remembered per space like the others. It's a fork of [Git Graph](https://github.com/rabeeh-ta/herdr-git-graph) by Rabeeh T A, maintained here as `mods/dynamic-board-git/` (see License), so nothing else needs installing. What it can do (branches, tags, commit, pull, push, stash, …) is in Git Graph's README; the fork's fixes are listed in THIRD-PARTY-NOTICES.md.
 
 It's bundled because Herdr leaves a layout out of Settings → Look → Layout while the layout names a mod that isn't installed. With Git Graph as a separate install, the layouts disappeared from that list on any computer without it.
 
@@ -132,7 +132,7 @@ A modified version of the `board` example in herdrdev/herdr-layout-examples, und
 
 `mods/dynamic-board-files/` is a `mod.clone` of Herdr's shipped `files` mod with Download added. Its file and folder icons come from another repository, [catppuccin/vscode-icons](https://github.com/catppuccin/vscode-icons) (the Latte and Macchiato icons, at commit `b6915da`), under the MIT License: Copyright (c) 2023 Catppuccin, Copyright (c) 2023 thang-nm (`mods/dynamic-board-files/icons/LICENSE`).
 
-`mods/dynamic-board-git/` is [rabeeh-ta/herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) (commit `0da8862`), under the MIT License: Copyright (c) 2026 Rabeeh T A (`mods/dynamic-board-git/LICENSE`). It's renamed so it doesn't collide with a separate install, and its GitHub update check is off; the changes are listed in THIRD-PARTY-NOTICES.md.
+`mods/dynamic-board-git/` is a fork of [rabeeh-ta/herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) at commit `0da8862`, under the MIT License: Copyright (c) 2026 Rabeeh T A (`mods/dynamic-board-git/LICENSE`). It's renamed so it doesn't collide with a separate install, has no GitHub update check, and carries this repository's bug fixes; the changes are listed in THIRD-PARTY-NOTICES.md.
 
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists everything taken from other projects, with their licenses.
 

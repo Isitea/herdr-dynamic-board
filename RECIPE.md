@@ -5,7 +5,7 @@ A complete Herdr window built around a kanban board of every agent and terminal 
 - Sub-agents an agent started appear as dashed cards linked to their parent.
 - Chips filter the board by machine, space and type.
 - A + popup creates spaces, tabs and worktrees.
-- The active tab's terminals stay live underneath, with a Files panel (Herdr's, plus Download and catppuccin icons), Herdr's Changes panel, a Git panel (a bundled copy of Git Graph) and status bar.
+- The active tab's terminals stay live underneath, with a Files panel (Herdr's, plus Download and catppuccin icons), Herdr's Changes panel, a Git panel (a fork of Git Graph) and status bar.
 - It draws its own window buttons, so it needs no other layout.
 
 ![Dynamic Board](preview.png)
@@ -122,7 +122,7 @@ Top to bottom, the `paper` theme in light mode and `graphite` in dark mode (it f
 - **⚙** opens `app.settings`.
 - **Files / Changes** select that child of the `panel-body` stack and show `panel`. Pressing the open one hides it. Which buttons appear follows shared `workspace.panels`, else both.
 - **Git**: the same for the `graph` child, which holds `{mod: "dynamic-board-git"}`, shown whenever the layout has the `graph` block.
-- **Git panel** (`dynamic-board-git`, a copy of [rabeeh-ta/herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) at commit `0da8862`, MIT, `LICENSE`): Git Graph's commit graph, branch/tag/commit actions and Manygit list, unchanged except that it's renamed (its `openOverlay` mod name and `mods/…/icons/` paths) and its GitHub update check is off (`CHECK = false` in `update.js`). It keeps Git Graph's shared keys (`git-graph.depth`, `git-graph.tags`, …), so a separate `git-graph` install shares its settings. Its "Open Changes" selects `changes` in `panel-body` and shows `panel`, the same ids as here.
+- **Git panel** (`dynamic-board-git`, a fork of [rabeeh-ta/herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) at commit `0da8862`, MIT, `LICENSE`, maintained here and not synced with upstream): Git Graph's commit graph, branch/tag/commit actions and Manygit list. The fork renames it (its `openOverlay` mod name and `mods/…/icons/` paths), removes the GitHub update check (`update.js`; `version.js` keeps the base version), and fixes: index-only changes refreshing the uncommitted row, `-z` file lists for non-ASCII paths, untracked and pre-first-commit files shown with `git diff --no-index`, Windows support for Manygit's search (PowerShell) and Fetch all (`git -c` instead of `env`), Windows paths in the home-folder guard, a lighter 15 s Manygit tick, and two menu bugs. THIRD-PARTY-NOTICES.md lists them. It keeps Git Graph's shared keys (`git-graph.depth`, `git-graph.tags`, …), so a separate `git-graph` install shares its settings. Its "Open Changes" selects `changes` in `panel-body` and shows `panel`, the same ids as here.
 - **Per-space panel**: the panel is remembered per space, as in Herdr's tab bar. Switching to a space restores what it last showed (none, Files or Changes), closed if it never had one. The header copy keeps this in its `localStorage`, so it survives restarts.
 - **Files panel** (`dynamic-board-files`, a `mod.clone` of the shipped `files` 0.1.13): Herdr's file browser and previews, plus:
   - **Download**: an icon on a file row under the pointer, and a button in an open file's header. The file goes to this computer's Downloads folder, as `name (1).ext` when the name is taken. On Windows, characters a Linux or macOS name may hold but Windows refuses (`<>:"/\|?*`, control characters, a trailing dot or space) become `_`. A status line at the bottom shows Downloading / Saved (with `Show`, the file in Explorer, Finder or the file manager) / failed, and `✕` clears it.
@@ -160,7 +160,7 @@ Top to bottom, the `paper` theme in light mode and `graphite` in dark mode (it f
   - window and app: `window.minimize|maximize|close`, `app.settings`.
 - **`mods/dynamic-board/`** also holds `logo.svg`, `copy.svg`, `maximize-2.svg`, `minimize-2.svg` (Lucide, `LICENSE-Lucide.txt`) and `preview.svg`: the board drawn twice, light (paper) on the left half and dark (graphite) on the right, each clipped to its half. `preview.png` is it at 1280×720.
 - **`mods/dynamic-board-files/`**: the Files panel above; `main.js`, `download.svg`, the clone's chevron/file/folder icons (shown until `map.json` loads) and `icons/`.
-- **`mods/dynamic-board-git/`**: the Git panel above; Git Graph's `mod.json`, `main.js` and modules, `icons/` (Lucide, `icons/LICENSE-lucide.txt`) and its `LICENSE`.
+- **`mods/dynamic-board-git/`**: the Git panel above; the fork's `mod.json`, `main.js` and modules (`version.js` in place of Git Graph's `update.js`), `icons/` (Lucide, `icons/LICENSE-lucide.txt`) and Git Graph's `LICENSE`.
 - **Shipped pieces used**:
   - mods `changes`, `workspace-status`, `worktree`, `confirm`, `machine-add`;
   - icons in `mods/workspace-chrome/`, `mods/tabs/win-*.svg`, `mods/files/file.svg`, `mods/changes/changes.svg`, `icons/shell.svg`;

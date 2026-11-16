@@ -11,11 +11,17 @@ const PRUNE = ["node_modules", "vendor", "venv", "__pycache__", "dist", "build",
 // A home folder, or a folder above one, isn't searched: too big to walk, and on
 // macOS walking it asks for Desktop, Documents and Downloads. home: this
 // machine's, or null for another machine, whose usual places count instead:
-// /, /root, /home/<name>, /Users/<name>.
+// /, /root, /home/<name>, /Users/<name>, a drive (C:\) and C:\Users\<name>.
+// Windows paths compare with either slash and in any case.
+const slashes = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 export function unsearched(cwd, home) {
-  const dir = cwd.replace(/[/\\]+$/, "") || "/";
+  const dir = slashes(cwd) || "/";
   if (dir === "/" || dir === "/root" || /^\/(home|Users)(\/[^/]+)?$/.test(dir)) return true;
-  return Boolean(home) && (dir === home || home.startsWith(dir + "/"));
+  if (/^[a-zA-Z]:(\/Users(\/[^/]+)?)?$/i.test(dir)) return true;
+  if (!home) return false;
+  const h = slashes(home), drive = /^[a-zA-Z]:/.test(h);
+  const [d, hh] = drive ? [dir.toLowerCase(), h.toLowerCase()] : [dir, h];
+  return d === hh || hh.startsWith(d + "/");
 }
 
 export const depthOf = (value) => (Number.isInteger(value) && value >= DEPTH.min && value <= DEPTH.max ? value : DEPTH.default);
@@ -31,12 +37,30 @@ export function findArgs(root, depth) {
     "(", "-type", "d", "(", "-name", ".*", ...PRUNE.flatMap((n) => ["-o", "-name", n]), ")", "-prune", ")"];
 }
 
+// The same search where there's no POSIX find (Windows): PowerShell walks the
+// tree a level at a time, with the same pruned names, hidden folders (a leading
+// dot) and links left out, and prints each .git's full path. Plain cmdlets only
+// (Constrained Language Mode); the output encoding is set so non-ASCII names
+// survive the console code page, as the Files panel does.
+export function findPowerShell(root, depth) {
+  const quote = (s) => `'${String(s).replace(/['‘’‚‛]/g, "$&$&")}'`;
+  const script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); " +
+    "& { param($root, $max, $prune) " +
+    "$level = @(Get-Item -LiteralPath $root -Force -ErrorAction Stop); " +
+    "for ($d = 1; $d -le $max -and $level.Count -gt 0; $d++) { $next = @(); " +
+    "foreach ($dir in $level) { foreach ($c in @(Get-ChildItem -LiteralPath $dir.FullName -Force -ErrorAction SilentlyContinue)) { " +
+    "if ($c.Name -eq '.git') { $c.FullName } " +
+    "elseif ($c.PSIsContainer -and -not $c.LinkType -and $c.Name -notlike '.*' -and $prune -notcontains $c.Name) { $next += $c } } } " +
+    `$level = $next } } ${quote(root)} ${depthOf(depth) + 1} @(${PRUNE.map(quote).join(",")})`;
+  return ["-NoProfile", "-NonInteractive", "-Command", script];
+}
+
 // find's output (one .git per line) as repositories, grouped by the folder
 // they sit in under root, as manygit does. An unreadable subfolder makes find
 // exit 1, so its output counts whatever the exit code.
 export function parseFound(root, stdout, max = 500) {
   const base = root.replace(/[/\\]+$/, "");
-  const paths = [...new Set(stdout.split("\n").filter((l) => /[/\\]\.git$/.test(l)).map((l) => l.replace(/[/\\]\.git$/, "")))];
+  const paths = [...new Set(stdout.split(/\r?\n/).filter((l) => /[/\\]\.git$/.test(l)).map((l) => l.replace(/[/\\]\.git$/, "")))];
   return paths.filter((p) => p.startsWith(base + "/") || p.startsWith(base + "\\")).slice(0, max).map((path) => {
     const rel = path.slice(base.length + 1).replace(/\\/g, "/"), cut = rel.lastIndexOf("/");
     return { path, name: cut < 0 ? rel : rel.slice(cut + 1), group: cut < 0 ? "" : rel.slice(0, cut) };
@@ -71,6 +95,10 @@ export function parseRepoStatus(stdout) {
 // configuration still work, but nothing may stop to ask for a login. Git tries
 // askpass before GIT_TERMINAL_PROMPT, so an empty GIT_ASKPASS goes with it.
 export const FETCH = ["GCM_INTERACTIVE=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "git", "fetch", "--quiet"];
+// Where there's no `env` (Windows): Git Credential Manager's own setting stops its
+// login window, and an empty core.askPass leaves git no program to ask with. (Git
+// started without a console has no terminal to prompt on either.)
+export const FETCH_GIT = ["-c", "credential.interactive=false", "-c", "core.askPass=", "fetch", "--quiet"];
 // Worth fetching: a repository that has a remote, or isn't read yet.
 export const fetchable = (st) => !st || st.error || Boolean(st.upstream || st.hasRemote);
 

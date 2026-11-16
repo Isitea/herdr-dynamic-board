@@ -40,11 +40,17 @@ SOFTWARE.
 ## rabeeh-ta/herdr-git-graph
 
 - Source: https://github.com/rabeeh-ta/herdr-git-graph
-- Version: commit `0da886243b2e27a6068d6adb7c5c26f349cdc04e` (after v0.3.3)
+- Version: forked at commit `0da886243b2e27a6068d6adb7c5c26f349cdc04e` (after v0.3.3). This repository maintains the fork; it doesn't follow upstream.
 - License: MIT. Copyright (c) 2026 Rabeeh T A. The full text is in `mods/dynamic-board-git/LICENSE`.
-- Used in: `mods/dynamic-board-git/`, the repository's `mods/git-graph/` folder (its `icons/` include Lucide icons under `icons/LICENSE-lucide.txt`). Changed:
+- Used in: `mods/dynamic-board-git/`, from the upstream repository's `mods/git-graph/` folder (its `icons/` include Lucide icons under `icons/LICENSE-lucide.txt`). Changed in the fork:
   - renamed from `git-graph` to `dynamic-board-git`: the mod name in its `openOverlay` calls and its `mods/git-graph/` icon paths;
-  - `update.js`: `CHECK = false`, so this copy doesn't ask GitHub for new releases (it's updated with this repository).
+  - no update check: `update.js` (the GitHub release check, its window and the header's "Update Graph" button) is removed; `version.js` keeps the fork's base version and the version comparison;
+  - staging or unstaging in a terminal (a change to `.git/index` alone) refreshes the uncommitted row, and the row compares each file's staged state, so the Commit dialog's "Stage every change first" default is right;
+  - a commit's file list reads `--name-status -z` / `--numstat -z`, so paths with non-ASCII characters (`문서/설명.md`) show and open their diff;
+  - untracked files, and every file before the first commit, show as `git diff --no-index /dev/null <file>` instead of reading the file (which failed outside the home folder and before the first commit);
+  - Windows: Manygit's search runs a PowerShell walk (same depth, pruned names, hidden folders and links left out) where there's no POSIX `find`, Fetch all uses `git -c credential.interactive=false -c core.askPass= fetch` where there's no `env`, and the home-folder guard reads `C:\…` paths (either slash, any case; drives and `C:\Users\<name>` aren't searched);
+  - Manygit's 15 s tick re-reads the listed repositories' statuses, and searches the folder again only every fourth tick;
+  - the right-click menu: a running first item blocks a second choice, and Up with nothing selected starts at the last item.
 
 ## herdrdev/herdr-layout-examples
 

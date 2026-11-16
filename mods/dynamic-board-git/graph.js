@@ -3,14 +3,14 @@
 // a pane. Labels take double-clicks (checkout) and right-clicks (menus).
 import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates } from "herdr";
+import { spaces, panes, focused, layout, exec, watchFolder, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, window as herdrWindow } from "herdr";
 import { layoutLanes } from "./lanes.js";
 import { READ, STATUS, UNCOMMITTED, LABEL, logArgs, parseLog, parseStatus, withUncommitted, labelsOf, hitLabel,
-  menuFor, menuHeight, fileArgs, joinFiles, diffArgs, diffRows } from "./git.js";
+  menuFor, menuHeight, fileArgs, parseNameStatus, joinFiles, diffArgs, diffRows } from "./git.js";
 import { perform, openDialog, showChanges } from "./act.js";
 import { icon } from "./menu.js";
-import { available, check, openUpdate, newer } from "./update.js";
-import { depthOf, unsearched, findArgs, parseFound, REPO_STATUS, LATEST_TAG, FETCH, REMOTES, fetchable, parseRepoStatus, parseRemotes, webUrl, syncOf } from "./repos.js";
+import { newer } from "./version.js";
+import { depthOf, unsearched, findArgs, findPowerShell, parseFound, REPO_STATUS, LATEST_TAG, FETCH, FETCH_GIT, REMOTES, fetchable, parseRepoStatus, parseRemotes, webUrl, syncOf } from "./repos.js";
 
 // The frame the shown tab's panes are drawn in, so the panel beside them takes the
 // same corner radius; Herdr's own pane mod walks the same one (mods/pane/main.js).
@@ -57,6 +57,12 @@ const pad2 = (n) => String(n).padStart(2, "0");
 const laneColors = (t) => [t.ansi4, t.ansi2, t.ansi5, t.ansi3, t.ansi6, t.ansi1, t.ansi12, t.ansi10, t.ansi13, t.ansi11, t.ansi14, t.ansi9];
 const isRefChange = (p) => /\/(HEAD|packed-refs)$|\/refs\//.test(p);
 const inGitDir = (p) => p.includes("/.git/") || p.endsWith("/.git");
+// The index: `git add` / `git reset` in a terminal change only this, so it re-reads the uncommitted row.
+// (A linked worktree's index sits in the main checkout's .git/worktrees/<name>/.)
+const isIndex = (p) => /\/index$/.test(p);
+const localWindows = (on) => !on && herdrWindow()?.platform === "windows";
+// A Windows machine's `find` is find.exe and it has no `env`: what they print when given POSIX arguments.
+const notPosix = (r) => r.code !== 0 && !r.stdout.trim() && /^(FIND:|File not found|Access denied|Parameter format)/im.test(r.stderr ?? "");
 
 function ago(seconds) {
   const s = Date.now() / 1000 - seconds;
@@ -76,7 +82,7 @@ function stamp(seconds) {
 const tilde = (path, on) => (!on && path?.startsWith(home()) ? "~" + path.slice(home().length) : path);
 const brief = (c) => ({ hash: c.hash, subject: c.subject, parents: c.parents });
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const sameFiles = (a, b) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.status === b[i].status);
+const sameFiles = (a, b) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.status === b[i].status && f.staged === b[i].staged);
 const scopeOf = ({ all, remotes }) => `${all} ${remotes}`;
 // Folders kept as they were last read, and commits' details (a commit never changes).
 const SEEN = 24, DETAILS = 200;
@@ -161,9 +167,26 @@ export class Graph {
     this.refresh(cx);
     cx.timer.after(1500, (cx) => this.warm(cx));
     // Remote spaces can't be watched: poll them gently. New folders get read ahead.
-    // The Manygit list re-reads too: edits in a working tree don't touch .git.
-    cx.timer.every(15000, (cx) => { if (!this.watching || this.state === "workspace") this.refresh(cx, true, true); this.warm(cx); check(); });
-    check();
+    // The Manygit list re-reads its rows' statuses too (edits in a working tree don't
+    // touch .git), and searches the folder again only every fourth tick.
+    cx.timer.every(15000, (cx) => {
+      if (this.state === "workspace") {
+        this.ticks = (this.ticks ?? 0) + 1;
+        if (this.ticks % 4) this.restatus(cx); else this.refresh(cx, true, true);
+      } else if (!this.watching) this.refresh(cx, true, true);
+      this.warm(cx);
+    });
+  }
+
+  // Every listed repository's status again, without searching the folder or reading it as a repository.
+  restatus(cx) {
+    const ws = this.workspace, on = this.on;
+    if (!ws || this.restatusing) return;
+    this.restatusing = true;
+    const stale = () => this.workspace !== ws;
+    cx.spawn(async (cx) => {
+      try { await pool(ws.repos, 8, (repo) => this.readStatus(repo.path, on, stale, cx)); } finally { this.restatusing = false; }
+    });
   }
 
   key() { return JSON.stringify(location(this.folder)); }
@@ -269,7 +292,10 @@ export class Graph {
     const depth = depthSetting();
     if (timer && this.state === "norepo" && this.cwd === cwd) return;
     if (unsearched(cwd, on ? null : home())) { this.reset(); Object.assign(this, { state: "norepo", cwd, on, skipped: true }); return; }
-    const found = await exec("find", findArgs(cwd, depth), { on }).catch(() => ({ stdout: "" }));
+    // POSIX find, or PowerShell on Windows (this computer, or another machine whose find is find.exe).
+    const powershell = () => exec("powershell", findPowerShell(cwd, depth), { on, timeout: 60000 });
+    let found = await (localWindows(on) ? powershell() : exec("find", findArgs(cwd, depth), { on })).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
+    if (on && notPosix(found)) found = await powershell().catch(() => ({ stdout: "" }));
     if (stale()) return;
     const repos = parseFound(cwd, found.stdout);
     if (!repos.length) { this.reset(); Object.assign(this, { state: "norepo", cwd, on }); return; }
@@ -321,7 +347,10 @@ export class Graph {
     const stale = () => this.workspace?.root !== run.root;
     cx.spawn(async (cx) => {
       await pool(repos, 8, async (r) => {
-        const out = await exec("env", FETCH, { cwd: r.path, on }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+        // `env` sets the no-prompt variables where it exists; Windows has none, so git's own -c settings stand in.
+        const gitOnly = () => exec("git", FETCH_GIT, { cwd: r.path, on });
+        let out = await (localWindows(on) ? gitOnly() : exec("env", FETCH, { cwd: r.path, on })).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
+        if (on && out.code === -1 && /not found|cannot start/i.test(out.stderr)) out = await gitOnly().catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
         if (out.code === 0) this.fetchErrors.delete(r.path);
         else { run.failed++; this.fetchErrors.set(r.path, (out.stderr || "git fetch failed").trim().split("\n").pop()); }
         run.done++;
@@ -393,7 +422,7 @@ export class Graph {
           const paths = (await watchFolder(dir)).map((p) => p.replace(/\\/g, "/"));
           if (token !== this.watchToken) return;
           if (paths.some((p) => (gitDir || inGitDir(p)) && isRefChange(p))) this.refresh(cx, true);
-          else if (paths.some((p) => !gitDir && !inGitDir(p))) this.statusSoon(cx);
+          else if (paths.some((p) => (!gitDir && !inGitDir(p)) || ((gitDir || inGitDir(p)) && isIndex(p)))) this.statusSoon(cx);
         }
       } catch { if (token === this.watchToken) this.watching = null; }
     });
@@ -554,15 +583,15 @@ export class Graph {
       try {
         let details;
         if (commit.uncommitted) {
-          const numstat = this.head ? await git(["diff", "--no-renames", "--no-ext-diff", "--numstat", "HEAD"]) : { stdout: "" };
-          const stats = joinFiles(this.files.map((f) => `${f.status}\t${f.path}`).join("\n"), numstat.stdout);
+          const numstat = this.head ? await git(["diff", "--no-renames", "--no-ext-diff", "--numstat", "-z", "HEAD"]) : { stdout: "" };
+          const stats = joinFiles(this.files.map(({ path, status, untracked }) => ({ path, status, untracked })), numstat.stdout);
           details = { files: stats.slice(0, 500), more: Math.max(0, stats.length - 500) };
         } else {
           const args = fileArgs(commit);
           const [body, status, numstat] = await Promise.all([git(["show", "-s", "--format=%an%x1f%ae%x1f%cn%x1f%ct%x1f%B", hash]), git(args.status), git(args.numstat)]);
           if (body.code !== 0) throw new Error(body.stderr.trim());
           const [author, email, committer, committed, message] = body.stdout.split("\x1f");
-          const files = joinFiles(status.stdout, numstat.stdout);
+          const files = joinFiles(parseNameStatus(status.stdout), numstat.stdout);
           details = { author, email, committer, committed: Number(committed), message: (message ?? "").trim(), files: files.slice(0, 500), more: Math.max(0, files.length - 500) };
           keep(this.commitDetails, key, details, DETAILS);
         }
@@ -578,15 +607,12 @@ export class Graph {
     cx.spawn(async (cx) => {
       let rows;
       try {
-        if (commit.uncommitted && file.untracked) {
-          const text = await readTextFile(`${this.root}/${file.path}`, { on: this.on }).catch(() => null);
-          rows = text === null || text.includes("\0") ? [{ kind: "", text: "Binary or unreadable file" }]
-            : diffRows(`@@ -0,0 +1 @@\n${text.slice(0, 400000).split("\n").slice(0, 3000).map((l) => `+${l}`).join("\n")}`);
-        } else {
-          const r = await exec("git", [...READ, ...diffArgs(commit, file.path)], { cwd: this.root, on: this.on });
-          if (r.code !== 0) throw new Error(r.stderr.trim());
-          rows = diffRows(r.stdout) ?? [{ kind: "", text: file.binary ? "Binary file changed" : "No text changes" }];
-        }
+        // Through git, not readTextFile: it works in any folder and on any machine,
+        // and an untracked file shows as a new file's diff (or "Binary files differ").
+        const args = diffArgs(commit, file.path, Boolean(file.untracked)), noIndex = args.includes("--no-index");
+        const r = await exec("git", [...READ, ...args], { cwd: this.root, on: this.on });
+        if (r.code !== 0 && !(noIndex && r.code === 1)) throw new Error(r.stderr.trim());
+        rows = diffRows(r.stdout) ?? [{ kind: "", text: file.binary || /^Binary files /m.test(r.stdout) ? "Binary file changed" : "No text changes" }];
       } catch (e) { rows = [{ kind: "", text: `Can't show this diff: ${e?.message ?? e}` }]; }
       if (this.selected === hash && this.diff?.path === file.path) {
         this.diff = { path: file.path, rows, width: Math.max(300, ...rows.map((r) => r.text.length * 6.6 + 60)) };
@@ -678,10 +704,6 @@ export class Graph {
         .child(svg(icon(this.current ? "branch" : "commit")).size(12).flex_none()).child(div().min_w(0).truncate().text_size(11.5).font_semibold().child(where))))
       .when(this.state === "workspace", (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(count(ws.repos.length, "repo"))))
       .child(div().flex_1())
-      // A newer release: a dot, and the update window on click.
-      .when(Boolean(available()), (e) => e.child(h_flex().id("graph-update").h(24).px(7).gap(5).flex_none().items_center().rounded(6).text_size(11.5)
-        .cursor_pointer().text_color(t.accent).hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(() => openUpdate()).child(div().size(6).rounded(3).bg(t.accent)).child("Update Graph")))
       .when(ready && this.remoteNames?.length > 0, (e) => e.child(this.iconButton("graph-fetch", "fetch", this.fetching ? "Fetching…" : null, false, (_e, cx) => this.fetch(cx), t)))
       .when(this.state === "workspace", (e) => {
         const run = this.fetchAll?.root === ws.root ? this.fetchAll : null;

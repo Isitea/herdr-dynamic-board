@@ -378,29 +378,41 @@ export function gitError(result) {
 }
 
 // The files a commit changed against its first parent, joined from
-// --name-status and --numstat (renames off, so the paths match).
+// --name-status and --numstat (renames off, so the paths match). -z keeps
+// paths raw: without it git C-quotes non-ASCII names ("\353\254\270...").
 export function fileArgs(commit) {
   checkCommit(commit);
   const range = commit.parents.length ? [commit.parents[0], commit.hash] : null;
   const base = range ? ["diff", "--no-renames", "--no-ext-diff", ...range] : ["diff-tree", "--root", "--no-commit-id", "-r", "--no-renames", commit.hash];
-  return { status: [...base, "--name-status"], numstat: [...base, "--numstat"] };
+  return { status: [...base, "--name-status", "-z"], numstat: [...base, "--numstat", "-z"] };
 }
 
-export function joinFiles(statusText, numstatText) {
+// `--name-status -z`: status and path as separate NUL-terminated fields.
+export function parseNameStatus(text) {
+  const fields = text.split("\0"), files = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i]) files.push({ status: fields[i][0], path: fields[i + 1] });
+  return files;
+}
+
+// files: { status, path, … } (from parseNameStatus or parseStatus), kept as they
+// are with the counts from `--numstat -z` ("add\tdel\tpath" per NUL-terminated record).
+export function joinFiles(files, numstatText) {
   const stats = new Map();
-  for (const line of numstatText.split("\n").filter(Boolean)) {
-    const [a, d, ...path] = line.split("\t");
+  for (const rec of numstatText.split("\0").filter(Boolean)) {
+    const [a, d, ...path] = rec.replace(/^\n/, "").split("\t");
     stats.set(path.join("\t"), { add: Number(a) || 0, del: Number(d) || 0, binary: a === "-" });
   }
-  return statusText.split("\n").filter(Boolean).map((line) => {
-    const [s, ...path] = line.split("\t"), p = path.join("\t");
-    return { path: p, status: s[0], ...(stats.get(p) ?? { add: 0, del: 0 }) };
-  });
+  return files.map((f) => ({ ...f, ...(stats.get(f.path) ?? { add: 0, del: 0 }) }));
 }
 
-export function diffArgs(commit, path) {
+// A new file against nothing: untracked files, and every file before the first
+// commit (there's no HEAD to diff with). git exits 1 here when the file has content.
+export const NEW_FILE = (path) => ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", path];
+
+export function diffArgs(commit, path, untracked = false) {
   if (!commit.uncommitted) checkCommit(commit);
   const opts = ["--no-color", "--no-ext-diff", "--no-textconv"];
+  if (commit.uncommitted && (untracked || !commit.parents.length)) return NEW_FILE(path);
   if (commit.uncommitted) return ["diff", ...opts, "HEAD", "--", path];
   if (!commit.parents.length) return ["show", ...opts, "--format=", commit.hash, "--", path];
   return ["diff", ...opts, commit.parents[0], commit.hash, "--", path];
