@@ -14,13 +14,15 @@ export class Menu {
     const { target, ctx } = props();
     this.items = menuFor(target, ctx);
     this.at = -1;
+    // The index of the item running, or null: index 0 is a running item too.
+    this.busy = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
   }
 
   choose(i, cx) {
     const it = this.items[i], { overlay, ctx } = props();
-    if (!it || it.separator || this.busy) return;
+    if (!it || it.separator || this.busy !== null) return;
     const a = it.action;
     if (a.type === "newTab") {
       // As Herdr's + menu: a tab in the selected space, here in the repository.
@@ -48,8 +50,10 @@ export class Menu {
 
   move(step) {
     const n = this.items.length;
+    // Nothing selected yet: Down starts at the first item, Up at the last.
+    const from = this.at >= 0 ? this.at : step > 0 ? -1 : n;
     for (let k = 1; k <= n; k++) {
-      const i = (this.at + step * k + n * 2) % n;
+      const i = (from + step * k + n * 2) % n;
       if (!this.items[i].separator) { this.at = i; return; }
     }
   }
